@@ -143,11 +143,38 @@ public partial class GameMenuViewModel : ReactiveObject
 
     private void LaunchOnExited(object? sender, EventArgs e)
     {
-        Dispatcher.UIThread.Post(() =>
+        _logger?.LogInformation("Dedicated server process exited; waiting for a possible restart after level change");
+
+        _ = Task.Run(async () =>
         {
-            IsStartServer = false;
-            _p2pProxyService.Stop();
-            _steamService.LeaveLobby();
+            // sv_changelevel may restart the dedicated server process. Keep the P2P tunnel
+            // and lobby alive across that gap so remote players can reconnect.
+            await Task.Delay(TimeSpan.FromSeconds(15));
+
+            var serverRestarted = false;
+            try
+            {
+                serverRestarted = ProcessHelper.GetServerProcesses().Any();
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Failed to check whether the dedicated server restarted");
+            }
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (serverRestarted)
+                {
+                    IsStartServer = true;
+                    _logger?.LogInformation("Dedicated server restarted; keeping Steam P2P proxy and lobby");
+                    return;
+                }
+
+                IsStartServer = false;
+                _logger?.LogInformation("Dedicated server stopped; stopping Steam P2P proxy and leaving lobby");
+                _p2pProxyService.Stop();
+                _steamService.LeaveLobby();
+            });
         });
     }
 }

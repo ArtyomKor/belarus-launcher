@@ -205,8 +205,6 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
 
     private async Task ClientForwardToSteamLoopAsync(SteamNetworkingIdentity hostIdentity, CancellationToken token)
     {
-        IPEndPoint? gameClientEndPoint = null;
-
         try
         {
             while (!token.IsCancellationRequested && _mainUdpClient is not null)
@@ -222,7 +220,13 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
                     continue;
                 }
 
-                gameClientEndPoint ??= result.RemoteEndPoint;
+                // The game may reconnect with a new local port after a level change,
+                // so always forward responses to the latest observed endpoint.
+                if (_clientGameEndPoint is null || !_clientGameEndPoint.Equals(result.RemoteEndPoint))
+                {
+                    _logger.LogInformation("[CLIENT] Game endpoint: {Endpoint}", result.RemoteEndPoint);
+                    _clientGameEndPoint = result.RemoteEndPoint;
+                }
 
                 // Отправляем пакет от локального xrEngine хосту через Steam
                 var handle = GCHandle.Alloc(result.Buffer, GCHandleType.Pinned);
@@ -245,8 +249,6 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
                     handle.Free();
                 }
 
-                // Запоминаем порт игры, чтобы возвращать ей ответы
-                _clientGameEndPoint = gameClientEndPoint;
             }
         }
         catch (OperationCanceledException) { }
