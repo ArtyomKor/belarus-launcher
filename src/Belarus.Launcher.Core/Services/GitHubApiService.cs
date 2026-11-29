@@ -123,24 +123,33 @@ public class GitHubApiService(ILogger<GitHubApiService>? logger, HttpClient http
     public async Task<IEnumerable<Tag?>?> GetTagsAsync(Uri? uriRepository = null, CancellationToken cancellationToken = default)
     {
         uriRepository ??= _httpClient.BaseAddress ?? throw new NullReferenceException("No base address for HttpClient");
-        var response = await _httpClient.GetAsync(new Uri(uriRepository, "tags"), cancellationToken);
 
-        if (!response.IsSuccessStatusCode)
+        try
         {
-            _logger?.LogError("Failed to get tags from {UriRepository}. Status code: {StatusCode}",
-               uriRepository, response.StatusCode);
+            var response = await _httpClient.GetAsync(new Uri(uriRepository, "tags"), cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger?.LogError("Failed to get tags from {UriRepository}. Status code: {StatusCode}",
+                   uriRepository, response.StatusCode);
+                return default;
+            }
+            var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            var tags = await JsonSerializer.DeserializeAsync(stream, SourceGenerationContext.Default.IEnumerableTag, cancellationToken: cancellationToken);
+
+            if (tags is not null)
+            {
+                return tags;
+            }
+
+            _logger?.LogError("Tags not found");
             return default;
         }
-        var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        var tags = await JsonSerializer.DeserializeAsync(stream, SourceGenerationContext.Default.IEnumerableTag, cancellationToken: cancellationToken);
-
-        if (tags is not null)
+        catch (Exception ex)
         {
-            return tags;
-        }
-        else
-        {
-            _logger?.LogError("Tags not found");
+            // No network or GitHub API is blocked: do not fail the whole launcher startup,
+            // just skip the launcher self-update check.
+            _logger?.LogWarning("Failed to get tags from {UriRepository}: {Message}", uriRepository, ex.Message);
             return default;
         }
     }

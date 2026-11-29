@@ -128,9 +128,23 @@ public class InitializerManager(
             localeManager.GetStringByKey("LocalizedStrings.CheckGameUpdate")));
         // Merge the original Mod-Data release with the personal overlay release.
         var gameRelease = await gameReleaseService.GetReleaseAsync(splashScreenManager.CancellationToken);
-        launcherStorage.GitHubRelease = gameRelease?.Release;
-        launcherStorage.HashResources = gameRelease?.HashResources;
         logger?.LogInformation("Check last release time: {Time}", stopwatch.ElapsedMilliseconds);
+
+        if (gameRelease is null)
+        {
+            // GitHub API is blocked or unreachable (e.g. no VPN). Use the cached data instead of hanging.
+            logger?.LogWarning("Failed to get the game release from GitHub. Falling back to locally cached data");
+            launcherStorage.IsCheckGitHubConnection = false;
+
+            await HandleOfflineInitializationAsync(splashScreenManager.CancellationToken);
+            return;
+        }
+
+        launcherStorage.GitHubRelease = gameRelease.Release;
+        launcherStorage.HashResources = gameRelease.HashResources;
+
+        // Cache the merged manifest so the offline fallback can still verify local files.
+        await FileSystemHelper.WriteReleaseAsync(gameRelease.HashResources, PathStorage.HashResourcesCache, splashScreenManager.CancellationToken);
 
         launcherStorage.IsGameReleaseCurrent = await IsGameReleaseCurrentAsync(splashScreenManager.CancellationToken);
         launcherStorage.IsUserAuthorized = File.Exists(PathStorage.LauncherSetting);
@@ -208,6 +222,11 @@ public class InitializerManager(
         }
 
         launcherStorage.GitHubRelease = await FileDataHelper.LoadDataAsync<GitHubRelease>(PathStorage.CurrentRelease, cancellationToken);
+
+        if (File.Exists(PathStorage.HashResourcesCache))
+        {
+            launcherStorage.HashResources = await FileDataHelper.LoadDataAsync<IList<GameResource>>(PathStorage.HashResourcesCache, cancellationToken);
+        }
     }
 
     private async Task LoadRemoteContent(Locale? locale, CancellationToken cancellationToken = default)
@@ -271,23 +290,25 @@ public class InitializerManager(
     {
         try
         {
-            var response = await httpClient.GetAsync("https://github.com", cancellationToken);
+            // Check the API host, not github.com: in some networks the website is reachable
+            // while api.github.com is blocked, which used to freeze the game update check.
+            var response = await httpClient.GetAsync("https://api.github.com", cancellationToken);
 
             if (response.IsSuccessStatusCode)
             {
-                logger?.LogInformation("Connection to github.com established");
+                logger?.LogInformation("Connection to api.github.com established");
                 return true;
             }
 
-            logger?.LogInformation("Failed to establish connection to github.com. Response code: {StatusCode}", response.StatusCode);
+            logger?.LogInformation("Failed to establish connection to api.github.com. Response code: {StatusCode}", response.StatusCode);
             return false;
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex)
         {
-            logger?.LogInformation("Failed to establish connection to github.com");
+            // Includes HttpClient timeouts (TaskCanceledException) when api.github.com is blocked.
+            logger?.LogInformation("Failed to establish connection to api.github.com");
 
             logger?.LogError("{Message}", ex.Message);
-            logger?.LogError("{StackTrace}", ex.StackTrace);
             return false;
         }
     }

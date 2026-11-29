@@ -22,8 +22,13 @@ public class GameReleaseService(
 
     public async Task<GameReleaseResult?> GetReleaseAsync(CancellationToken cancellationToken = default)
     {
-        var baseRelease = await GetReleaseSafeAsync(UriStorage.BelarusApiUri, cancellationToken);
-        var overlayRelease = await GetReleaseSafeAsync(UriStorage.OverlayApiUri, cancellationToken);
+        // Both repositories are queried in parallel: a blocked or slow network must not double the wait.
+        var baseReleaseTask = GetReleaseSafeAsync(UriStorage.BelarusApiUri, cancellationToken);
+        var overlayReleaseTask = GetReleaseSafeAsync(UriStorage.OverlayApiUri, cancellationToken);
+        await Task.WhenAll(baseReleaseTask, overlayReleaseTask);
+
+        var baseRelease = await baseReleaseTask;
+        var overlayRelease = await overlayReleaseTask;
 
         if (baseRelease is null && overlayRelease is null)
         {
@@ -33,6 +38,14 @@ public class GameReleaseService(
 
         var release = BuildCombinedRelease(baseRelease, overlayRelease);
         var hashResources = await BuildCombinedHashResourcesAsync(baseRelease, overlayRelease, cancellationToken);
+
+        if (hashResources is null)
+        {
+            // A partially downloaded manifest would make the launcher think only a few files exist.
+            // Treat it as a failed release check and fall back to the local cache.
+            _logger?.LogError("Failed to download the game hash manifest. The cached release will be used");
+            return null;
+        }
 
         _logger?.LogInformation(
             "Combined game release {Tag}: {Assets} assets, {Files} hash entries",
@@ -121,17 +134,30 @@ public class GameReleaseService(
         }
     }
 
-    private async Task<IList<GameResource>> BuildCombinedHashResourcesAsync(
+    private async Task<IList<GameResource>?> BuildCombinedHashResourcesAsync(
         GitHubRelease? baseRelease,
         GitHubRelease? overlayRelease,
         CancellationToken cancellationToken)
     {
         var resources = new Dictionary<string, GameResource>(StringComparer.OrdinalIgnoreCase);
 
-        var baseResources = await GetHashResourcesSafeAsync(baseRelease, cancellationToken);
+        var baseResourcesTask = GetHashResourcesSafeAsync(baseRelease, cancellationToken);
+        var overlayResourcesTask = GetHashResourcesSafeAsync(overlayRelease, cancellationToken);
+        await Task.WhenAll(baseResourcesTask, overlayResourcesTask);
+
+        var baseResources = await baseResourcesTask;
+        if (baseRelease is not null && baseResources is null)
+        {
+            return null;
+        }
+
         AddHashResources(resources, baseResources, allowedTitles: null);
 
-        var overlayResources = await GetHashResourcesSafeAsync(overlayRelease, cancellationToken);
+        var overlayResources = await overlayResourcesTask;
+        if (overlayRelease is not null && overlayResources is null)
+        {
+            return null;
+        }
         // Only files that are actually uploaded to the overlay release may override the base manifest.
         // Otherwise the expected hash and the download URL could belong to different versions.
         var overlayAssets = overlayRelease?.Assets?

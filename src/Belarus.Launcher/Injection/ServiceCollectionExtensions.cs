@@ -15,6 +15,11 @@ namespace Belarus.Launcher.Injection;
 
 internal static class ServiceCollectionExtensions
 {
+    // GitHub API may be unreachable without a VPN. Short timeouts keep the splash screen
+    // from freezing for the default 100 seconds per request.
+    private static readonly TimeSpan ConnectionCheckTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan GitHubApiTimeout = TimeSpan.FromSeconds(20);
+
     private static readonly Action<IServiceProvider, HttpClient> _configureClient = (_, httpClient) =>
         HttpClientConfiguration.Configure(httpClient, UriStorage.BelarusApiUri, UriStorage.GitHubToken);
 
@@ -27,7 +32,8 @@ internal static class ServiceCollectionExtensions
         services.AddSingleton<UserManager>();
         services.AddHttpClient<InitializerManager>()
            .ConfigurePrimaryHttpMessageHandler(HttpClientConfiguration.CreateHttpHandler)
-           .ConfigureHttpClient(_configureClient);
+           .ConfigureHttpClient(_configureClient)
+           .ConfigureHttpClient(client => client.Timeout = ConnectionCheckTimeout);
         services.AddSingleton<IApplicationLocaleManager, LocalizationManager>();
         services.AddScoped<ISplashScreenManager, SplashScreenManager>();
 
@@ -38,7 +44,8 @@ internal static class ServiceCollectionExtensions
     {
         services.AddHttpClient<IGitStorageApiService, GitHubApiService>()
             .ConfigurePrimaryHttpMessageHandler(HttpClientConfiguration.CreateHttpHandler)
-            .ConfigureHttpClient(_configureClient);
+            .ConfigureHttpClient(_configureClient)
+            .ConfigureHttpClient(client => client.Timeout = GitHubApiTimeout);
         services.AddTransient<IGameReleaseService, GameReleaseService>();
         services.AddTransient<IReleaseComparerService<GitHubRelease>, ReleaseComparerService>();
         services.AddTransient<IUpdaterService, UpdaterService>();
