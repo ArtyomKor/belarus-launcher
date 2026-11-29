@@ -18,7 +18,7 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
 
     private static readonly byte[] KeepAlivePacket = [0];
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan SendErrorLogInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan SendErrorLogInterval = TimeSpan.FromSeconds(10);
 
     private readonly ILogger<SteamP2PProxyService> _logger = logger;
     private readonly ISteamService _steamService = steamService;
@@ -184,11 +184,6 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
                 var result = await _mainUdpClient.ReceiveAsync(token);
                 gameClientEndPoint ??= result.RemoteEndPoint;
 
-                _logger.LogInformation(
-    "[CLIENT] Game -> Proxy: {Bytes} bytes from {Endpoint}",
-    result.Buffer.Length,
-    result.RemoteEndPoint);
-
                 // Отправляем пакет от локального xrEngine хосту через Steam
                 var handle = GCHandle.Alloc(result.Buffer, GCHandleType.Pinned);
                 try
@@ -200,13 +195,7 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
                         Constants.k_nSteamNetworkingSend_UnreliableNoDelay,
                         VirtualChannel);
 
-                    if (sendResult == EResult.k_EResultOK)
-                    {
-                        _logger.LogInformation(
-    "[CLIENT] Proxy -> Steam P2P: {Bytes} bytes to Host",
-    result.Buffer.Length);
-                    }
-                    else
+                    if (sendResult != EResult.k_EResultOK)
                     {
                         LogSendErrorThrottled(sendResult);
                     }
@@ -249,10 +238,6 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
                 {
                     var netMsg = Marshal.PtrToStructure<SteamNetworkingMessage_t>(msgPointers[i]);
 
-                    _logger.LogInformation(
-    "[CLIENT] Steam P2P -> Proxy: {Bytes} bytes from {Peer}",
-    netMsg.m_cbSize,
-    netMsg.m_identityPeer.GetSteamID64());
                     try
                     {
                         if (_clientGameEndPoint is not null && _mainUdpClient is not null && netMsg.m_cbSize > 0)
@@ -260,11 +245,6 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
                             var buffer = new byte[netMsg.m_cbSize];
                             Marshal.Copy(netMsg.m_pData, buffer, 0, netMsg.m_cbSize);
                             await _mainUdpClient.SendAsync(buffer, buffer.Length, _clientGameEndPoint);
-
-                            _logger.LogInformation(
-    "[CLIENT] Proxy -> Game: {Bytes} bytes to {Endpoint}",
-    buffer.Length,
-    _clientGameEndPoint);
                         }
                     }
                     finally
@@ -297,7 +277,7 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
             return;
         }
 
-        _logger.LogWarning(
+        _logger.LogDebug(
             "[CLIENT] No Steam P2P packets from host for {Seconds} s. The host is not answering: check that the host launcher is running and the host proxy is started",
             HeartbeatInterval.TotalSeconds);
         _lastClientHeartbeatTick = now;
@@ -342,10 +322,6 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
                     {
                         ulong senderId = netMsg.m_identityPeer.GetSteamID64();
 
-                        _logger.LogInformation(
-    "[HOST] Steam P2P -> Proxy: {Bytes} bytes from SteamID {SteamId}",
-    netMsg.m_cbSize,
-    senderId);
                         if (netMsg.m_cbSize > 0)
                         {
                             var buffer = new byte[netMsg.m_cbSize];
@@ -353,12 +329,6 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
 
                             var clientSocket = GetOrCreateHostSocketForPeer(senderId, netMsg.m_identityPeer, token);
                             await clientSocket.SendAsync(buffer, buffer.Length, gameServerEndPoint);
-
-                            _logger.LogInformation(
-    "[HOST] Proxy -> Game Server: {Bytes} bytes from SteamID {SteamId} to {Endpoint}",
-    buffer.Length,
-    senderId,
-    gameServerEndPoint);
                         }
                     }
                     finally
@@ -391,7 +361,7 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
             return;
         }
 
-        _logger.LogInformation(
+        _logger.LogDebug(
             "[HOST] Proxy is alive, no Steam P2P packets received for {Seconds} s. Waiting for friends to connect",
             HeartbeatInterval.TotalSeconds);
         _lastHostHeartbeatTick = now;
@@ -448,7 +418,7 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
 
             if (result == EResult.k_EResultOK)
             {
-                _logger.LogInformation("{Prefix} Keepalive -> {Peer}: {Result}", prefix, peerId, result);
+                _logger.LogDebug("{Prefix} Keepalive -> {Peer}: {Result}", prefix, peerId, result);
             }
             else
             {
@@ -466,7 +436,7 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
         try
         {
             var state = SteamNetworkingMessages.GetSessionConnectionInfo(ref identity, out var info, out var status);
-            _logger.LogInformation(
+            _logger.LogDebug(
                 "{Prefix} P2P session with {Peer}: state={State}, ping={Ping} ms, outPkt/s={OutPackets}, inPkt/s={InPackets}, relay={Relay}",
                 prefix,
                 peerId,
@@ -507,11 +477,6 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
                 while (!token.IsCancellationRequested)
                 {
                     var response = await udp.ReceiveAsync(token);
-                    _logger.LogInformation(
-    "[HOST] Game Server -> Proxy: {Bytes} bytes for SteamID {SteamId} from {Endpoint}",
-    response.Buffer.Length,
-    peerSteamId,
-    response.RemoteEndPoint);
                     var handle = GCHandle.Alloc(response.Buffer, GCHandleType.Pinned);
                     try
                     {
@@ -523,14 +488,7 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
                             Constants.k_nSteamNetworkingSend_UnreliableNoDelay,
                             VirtualChannel);
 
-                        if (sendResult == EResult.k_EResultOK)
-                        {
-                            _logger.LogInformation(
-    "[HOST] Proxy -> Steam P2P: {Bytes} bytes to SteamID {SteamId}",
-    response.Buffer.Length,
-    peerSteamId);
-                        }
-                        else
+                        if (sendResult != EResult.k_EResultOK)
                         {
                             _logger.LogWarning(
     "[HOST] Steam P2P send to SteamID {SteamId} failed with {Result}",

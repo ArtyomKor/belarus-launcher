@@ -318,7 +318,7 @@ public sealed class SteamService(ILogger<SteamService> logger) : ISteamService
 
         if (loggedOn)
         {
-            _logger.LogInformation(
+            _logger.LogDebug(
                 "Steam callbacks pump: {Calls} RunCallbacks calls, steamRunning={SteamRunning}, loggedOn={LoggedOn}, appId={AppId}, pipe={Pipe}",
                 calls,
                 steamRunning,

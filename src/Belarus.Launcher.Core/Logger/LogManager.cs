@@ -37,11 +37,19 @@ public static class LogManager
 
     private static LoggerConfiguration BaseLoggerConfiguration(string pathLog)
     {
+        const long fileSizeLimitBytes = 50 * 1024 * 1024;
+
         return new LoggerConfiguration()
             .Enrich.WithThreadId()
             .Enrich.WithThreadName()
             .Enrich.WithProperty(name: "ThreadName", value: "MainThread")
             .WriteTo.Debug(outputTemplate: _outputTemplate)
-            .WriteTo.File($"{pathLog}.log", outputTemplate: _outputTemplate, rollingInterval: RollingInterval.Day, retainedFileCountLimit: 5);
+            .WriteTo.File(
+                $"{pathLog}.log",
+                outputTemplate: _outputTemplate,
+                rollingInterval: RollingInterval.Day,
+                fileSizeLimitBytes: fileSizeLimitBytes,
+                rollOnFileSizeLimit: true,
+                retainedFileCountLimit: 5);
     }
 }

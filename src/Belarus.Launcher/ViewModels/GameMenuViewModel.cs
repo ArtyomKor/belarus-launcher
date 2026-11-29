@@ -80,7 +80,6 @@ public partial class GameMenuViewModel : ReactiveObject
         if (IsStartServer)
         {
             // ВАЖНО: Не вызываем ProcessHelper.KillServers(), иначе убьем только что запущенный сервер!
-            _logger.LogInformation("OTRAVA GOVNO");
             var launch = Core.Launcher.Launch(path: @"binaries\xrEngine.exe",
                 arguments: [
                     @$"-start client(localhost/name={_userManager.UserSettings.Username})"
