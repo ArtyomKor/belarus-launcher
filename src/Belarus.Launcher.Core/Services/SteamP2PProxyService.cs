@@ -46,6 +46,7 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
     public void StartHostProxy(int gameServerPort = 5446)
     {
         Stop();
+        EnsureRelayNetwork();
         EnsureSessionCallback();
 
         _cts = new CancellationTokenSource();
@@ -67,6 +68,7 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
     public int StartClientProxy(ulong hostSteamId)
     {
         Stop();
+        EnsureRelayNetwork();
         EnsureSessionCallback();
 
         const int proxyPort = 5446;
@@ -125,6 +127,29 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to pre-accept P2P sessions with friends");
+        }
+    }
+
+    /// <summary>
+    /// Ensures the Steam Datagram Relay network is initialized. Calling it again is safe and
+    /// forces a retry if the first attempt failed.
+    /// </summary>
+    private void EnsureRelayNetwork()
+    {
+        if (!_steamService.IsInitialized)
+        {
+            return;
+        }
+
+        try
+        {
+            SteamNetworkingUtils.InitRelayNetworkAccess();
+            var availability = SteamNetworkingUtils.GetRelayNetworkStatus(out _);
+            _logger.LogInformation("Steam relay network status: {Availability}", availability);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to initialize the Steam relay network");
         }
     }
 

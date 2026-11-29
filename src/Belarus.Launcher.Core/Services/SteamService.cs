@@ -79,6 +79,11 @@ public sealed class SteamService(ILogger<SteamService> logger) : ISteamService
                     return false;
                 }
 
+                // Without this, SteamNetworkingMessages tries direct NAT traversal only.
+                // Behind CGNAT/symmetric NAT that ends with "Misc timeout" (endReason=5003)
+                // and relay=0, so initialize Steam Datagram Relay right after Steam init.
+                InitializeRelayNetwork();
+
                 RegisterCallbacks();
 
                 _callbacksCts = new CancellationTokenSource();
@@ -146,6 +151,23 @@ public sealed class SteamService(ILogger<SteamService> logger) : ISteamService
             {
                 Marshal.FreeHGlobal(pointer);
             }
+        }
+    }
+
+    /// <summary>
+    /// Starts the Steam Datagram Relay network in the background. P2P sessions between players
+    /// behind NAT can only be established through relay, so this must be called after Steam init.
+    /// </summary>
+    private void InitializeRelayNetwork()
+    {
+        try
+        {
+            SteamNetworkingUtils.InitRelayNetworkAccess();
+            _logger.LogInformation("Steam relay network initialization requested");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to initialize the Steam relay network");
         }
     }
 

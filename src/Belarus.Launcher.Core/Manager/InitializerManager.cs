@@ -321,22 +321,64 @@ public class InitializerManager(
             return true;
         }
 
-        var currentVersion = $"{ApplicationHelper.GetAppVersion()}";
-        if (currentVersion[0] is not 'v')
+        var currentVersion = NormalizeVersion(ParseVersion(ApplicationHelper.GetAppVersion()));
+        if (currentVersion is null)
         {
-            currentVersion = currentVersion.Insert(0, "v");
-        }
-
-        var enumerable = tags.ToList();
-        var countTag = enumerable.Count(x => x!.Name.Equals(currentVersion));
-        if (countTag == 0)
-        {
-            // If there is no such release, we return true so that there is no looping
             return true;
         }
 
-        var firstTag = enumerable.FirstOrDefault();
-        return firstTag is null || firstTag.Name.Equals(currentVersion);
+        Version? latestVersion = null;
+        foreach (var tag in tags)
+        {
+            var version = NormalizeVersion(ParseVersion(tag?.Name));
+            if (version is null)
+            {
+                continue;
+            }
+
+            if (latestVersion is null || version.CompareTo(latestVersion) > 0)
+            {
+                latestVersion = version;
+            }
+        }
+
+        if (latestVersion is null)
+        {
+            return true;
+        }
+
+        // Update only when the repository has a strictly newer version.
+        // This works even if the currently installed version has no matching tag.
+        return latestVersion.CompareTo(currentVersion) <= 0;
+    }
+
+    private static Version? ParseVersion(string? tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag))
+        {
+            return null;
+        }
+
+        var value = tag.Trim();
+        if (value.Length > 1 && (value[0] is 'v' or 'V'))
+        {
+            value = value[1..];
+        }
+
+        var suffixIndex = value.IndexOfAny(['-', '+']);
+        if (suffixIndex >= 0)
+        {
+            value = value[..suffixIndex];
+        }
+
+        return Version.TryParse(value, out var version) ? version : null;
+    }
+
+    private static Version? NormalizeVersion(Version? version)
+    {
+        return version is null
+            ? null
+            : new Version(version.Major, version.Minor, Math.Max(version.Build, 0), Math.Max(version.Revision, 0));
     }
 
     private async Task<bool> IsGameReleaseCurrentAsync(CancellationToken cancellationToken = default)
