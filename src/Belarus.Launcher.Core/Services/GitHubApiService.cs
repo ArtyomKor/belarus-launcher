@@ -37,21 +37,35 @@ public class GitHubApiService(ILogger<GitHubApiService>? logger, HttpClient http
             _logger?.LogInformation("Retrieved last release information from local storage");
         }
 
-        if (release is null || release.Assets is null)
+        if (release is null)
         {
-            _logger?.LogWarning("Release information or assets are null");
+            _logger?.LogWarning("Release information is null");
             return null;
         }
 
-        // Find the asset with the specified filename
-        var asset = release.Assets.FirstOrDefault(n => n.Name.Equals(filename));
-        if (asset is null)
+        return await DownloadJsonFromReleaseAsync<T>(release, filename, cancellationToken);
+    }
+
+    /// <summary>
+    /// Downloads a JSON asset from the specified release and deserializes it into <typeparamref name="T"/>.
+    /// Unlike <see cref="DownloadJsonAsync{T}"/>, it always uses the assets of the given release
+    /// instead of the release stored in the launcher storage.
+    /// </summary>
+    public async Task<T?> DownloadJsonFromReleaseAsync<T>(GitHubRelease release, string filename, CancellationToken cancellationToken = default) where T : class
+    {
+        if (release.Assets is null)
         {
-            _logger?.LogError("Asset with filename {Filename} not found", filename);
+            _logger?.LogWarning("Assets of release {Tag} are null", release.TagName);
             return null;
         }
 
-        // Download the asset
+        var asset = release.Assets.FirstOrDefault(n => n.Name.Equals(filename, StringComparison.OrdinalIgnoreCase));
+        if (asset?.BrowserDownloadUrl is null)
+        {
+            _logger?.LogError("Asset with filename {Filename} not found in release {Tag}", filename, release.TagName);
+            return null;
+        }
+
         var response = await _httpClient.GetAsync(asset.BrowserDownloadUrl, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
@@ -59,6 +73,7 @@ public class GitHubApiService(ILogger<GitHubApiService>? logger, HttpClient http
                 asset.BrowserDownloadUrl, response.StatusCode);
             return null;
         }
+
         var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
 
         return await JsonSerializer.DeserializeAsync(stream, typeof(T), SourceGenerationContext.Default, cancellationToken) as T;

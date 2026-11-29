@@ -28,8 +28,7 @@ public class DownloadResourcesService(ILogger<DownloadResourcesService> logger,
     {
         progress.Report(0);
         var filesRes = new ConcurrentDictionary<string, Uri>();
-        _hashResources ??= await _gitStorageApiService
-            .DownloadJsonAsync<IList<GameResource>>(FileNameStorage.HashResources, UriStorage.BelarusApiUri, cancellationToken);
+        _hashResources = await GetHashResourcesAsync(cancellationToken);
 
         var release = _launcherStorage.GitHubRelease;
         if (release is null)
@@ -131,6 +130,21 @@ public class DownloadResourcesService(ILogger<DownloadResourcesService> logger,
         return filesRes;
     }
 
+    /// <summary>
+    /// Returns the merged hash manifest (original + personal overlay) prepared by <see cref="IGameReleaseService"/>.
+    /// Falls back to downloading the base manifest when the launcher was started offline
+    /// or before the release was initialized.
+    /// </summary>
+    private async Task<IList<GameResource>> GetHashResourcesAsync(CancellationToken cancellationToken)
+    {
+        _hashResources ??= _launcherStorage.HashResources
+            ?? await _gitStorageApiService
+                .DownloadJsonAsync<IList<GameResource>>(FileNameStorage.HashResources, UriStorage.BelarusApiUri, cancellationToken)
+            ?? throw new NullReferenceException("HashResources object is null");
+
+        return _hashResources;
+    }
+
     private void CalcProgress(ref int completedTasks, IProgress<int> progress, int totalTasks)
     {
         Interlocked.Increment(ref completedTasks);
@@ -148,8 +162,7 @@ public class DownloadResourcesService(ILogger<DownloadResourcesService> logger,
             {
                 dirInfo.Create();
             }
-            _hashResources ??= await _gitStorageApiService
-                .DownloadJsonAsync<IList<GameResource>>(FileNameStorage.HashResources, UriStorage.BelarusApiUri, cancellationToken);
+            _hashResources = await GetHashResourcesAsync(cancellationToken);
             var verifyFile = false;
             do
             {
@@ -158,7 +171,7 @@ public class DownloadResourcesService(ILogger<DownloadResourcesService> logger,
                     await _fileDownloadManager.DownloadAsync(url, path, progress, cancellationToken);
                     // Check the downloaded file for integrity
                     var assetName = Path.GetFileName(path);
-                    var gameResource = _hashResources?.FirstOrDefault(x => x.Title.Equals(assetName, StringComparison.OrdinalIgnoreCase));
+                    var gameResource = _hashResources!.FirstOrDefault(x => x.Title.Equals(assetName, StringComparison.OrdinalIgnoreCase));
                     verifyFile = await _hashChecker.VerifyFileHashAsync(path, gameResource!.Hash, cancellationToken);
                     if (!verifyFile)
                     {

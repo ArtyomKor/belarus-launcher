@@ -31,7 +31,7 @@ public class DownloadManager : IDisposable
 
             client.DefaultRequestHeaders.Add("User-Agent", ".NET Foundation Repository Reporter");
 
-            var Url = "https://api.github.com/repos/Belarus-Mod/Mod-Data/releases/latest";
+            var Url = new Uri(UriStorage.BelarusApiUri, "releases/latest").ToString();
             response = client.GetStringAsync(Url).Result;
 
             DebugOutput("Подключение к сети!");

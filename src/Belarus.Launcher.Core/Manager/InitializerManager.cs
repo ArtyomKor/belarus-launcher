@@ -16,7 +16,7 @@ public class InitializerManager(
     IGitStorageApiService gitStorageApiService, UserManager userManager,
     IApplicationLocaleManager localeManager, ILauncherStorage launcherStorage,
     IReleaseComparerService<GitHubRelease> releaseComparerService,
-    IUpdaterService updaterService)
+    IUpdaterService updaterService, IGameReleaseService gameReleaseService)
 {
     public void InitializeLocale()
     {
@@ -126,7 +126,10 @@ public class InitializerManager(
         splashScreenManager.UpdateInformation(new InformationMessage(
             localeManager.GetStringByKey("LocalizedStrings.Loading"),
             localeManager.GetStringByKey("LocalizedStrings.CheckGameUpdate")));
-        launcherStorage.GitHubRelease = await gitStorageApiService.GetLastReleaseAsync(cancellationToken: splashScreenManager.CancellationToken);
+        // Merge the original Mod-Data release with the personal overlay release.
+        var gameRelease = await gameReleaseService.GetReleaseAsync(splashScreenManager.CancellationToken);
+        launcherStorage.GitHubRelease = gameRelease?.Release;
+        launcherStorage.HashResources = gameRelease?.HashResources;
         logger?.LogInformation("Check last release time: {Time}", stopwatch.ElapsedMilliseconds);
 
         launcherStorage.IsGameReleaseCurrent = await IsGameReleaseCurrentAsync(splashScreenManager.CancellationToken);

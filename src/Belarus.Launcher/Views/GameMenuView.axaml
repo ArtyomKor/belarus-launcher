@@ -57,6 +57,7 @@
             <Button
                 Content="{Binding Localization[LocalizedStrings.LaunchServer], FallbackValue=LaunchServer}"
                 Command="{Binding StartServer}"
+                CommandParameter="{Binding $parent[Window].DataContext}"
                 Margin="5,15"
                 HorizontalAlignment="Right"
                 HorizontalContentAlignment="Right"

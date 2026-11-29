@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 
 using Belarus.Launcher.Core.Models;
+using Belarus.Launcher.Core.Services;
 using Belarus.Launcher.Core.Storage;
 using Belarus.Launcher.Core.Validators;
 
@@ -12,7 +13,8 @@ namespace Belarus.Launcher.Core.Manager;
 public class UserManager(ILogger<UserManager>? logger,
     IAuthenticationValidator authenticationValidator,
     IStartGameValidator startGameValidator,
-    ILauncherStorage launcherStorage)
+    ILauncherStorage launcherStorage,
+    ISteamService steamService)
 {
     public UserSettings? UserSettings { get; private set; }
 
@@ -36,6 +38,7 @@ public class UserManager(ILogger<UserManager>? logger,
         if (!File.Exists(PathStorage.LauncherSetting))
         {
             UserSettings = CreateDefaultUserSettings();
+            ApplySteamUsernameIfValid(UserSettings);
             return;
         }
 
@@ -52,10 +55,14 @@ public class UserManager(ILogger<UserManager>? logger,
 
             user.Locale ??= GetAutoLocale();
 
+            // Если в Steam валидный ник — обновляем его автоматически
+            ApplySteamUsernameIfValid(user);
+
             var isUsernameCorrect =
                 authenticationValidator.IsUsernameNotEmpty(user.Username) &&
                 authenticationValidator.IsUsernameCorrectLength(user.Username) &&
                 authenticationValidator.IsUsernameCorrectCharacters(user.Username);
+
             UserSettings = isUsernameCorrect
                 ? user
                 : CreateDefaultUserSettings();
@@ -63,6 +70,33 @@ public class UserManager(ILogger<UserManager>? logger,
         catch
         {
             UserSettings = CreateDefaultUserSettings();
+            ApplySteamUsernameIfValid(UserSettings);
+        }
+    }
+
+    private void ApplySteamUsernameIfValid(UserSettings settings)
+    {
+        if (!steamService.IsInitialized)
+        {
+            steamService.Initialize();
+        }
+
+        if (steamService.IsInitialized && !string.IsNullOrWhiteSpace(steamService.CurrentUserName))
+        {
+            var steamName = steamService.CurrentUserName.Trim();
+            var isValid =
+                authenticationValidator.IsUsernameNotEmpty(steamName) &&
+                authenticationValidator.IsUsernameCorrectLength(steamName) &&
+                authenticationValidator.IsUsernameCorrectCharacters(steamName);
+
+            if (isValid)
+            {
+                settings.Username = steamName;
+            }
+            else
+            {
+                logger?.LogWarning("Steam username '{SteamName}' did not pass launcher validation", steamName);
+            }
         }
     }
 

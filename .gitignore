@@ -20,6 +20,7 @@ launchSettings.json
 # Build results
 bin/
 obj/
+x64-Release_CUDA/
 
 # MSTest Results
 [Tt]est[Rr]esult*/

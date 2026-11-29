@@ -1,16 +1,16 @@
 using System.Collections.ObjectModel;
 
-using DynamicData;
-
 using Belarus.Launcher.Core.Manager;
 using Belarus.Launcher.Core.Models;
+using Belarus.Launcher.Core.Services;
 using Belarus.Launcher.Core.Storage;
 using Belarus.Launcher.Services;
 using Belarus.Launcher.ViewModels.Validators;
 
+using DynamicData;
+
 using Microsoft.Extensions.Logging;
 
-using ReactiveUI;
 using ReactiveUI.Primitives.Disposables;
 using ReactiveUI.SourceGenerators;
 
@@ -24,6 +24,8 @@ public partial class AuthorizationViewModel : ReactiveValidationObject, IDisposa
     private readonly UserManager _userManager;
     private readonly AuthenticationViewModelValidator _authenticationViewModelValidator;
     private readonly LauncherViewModel _launcherViewModel;
+    private readonly ISteamService _steamService;
+
 
     private MultipleDisposable? _disposables = null;
 
@@ -42,7 +44,8 @@ public partial class AuthorizationViewModel : ReactiveValidationObject, IDisposa
         ILauncherStorage launcherStorage, IApplicationLocaleManager localization,
         IWindowManager windowManager, UserManager userManager,
         AuthenticationViewModelValidator authenticationViewModelValidator,
-        ViewModelLocator viewModelLocator)
+        ViewModelLocator viewModelLocator,
+        ISteamService steamService)
     {
         _logger = logger;
         _launcherStorage = launcherStorage;
@@ -51,6 +54,17 @@ public partial class AuthorizationViewModel : ReactiveValidationObject, IDisposa
         _userManager = userManager;
         _authenticationViewModelValidator = authenticationViewModelValidator;
         _launcherViewModel = viewModelLocator.LauncherViewModel;
+        _steamService = steamService;
+
+        if (!_steamService.IsInitialized)
+        {
+            _steamService.Initialize();
+        }
+
+        if (_steamService.IsInitialized && !string.IsNullOrWhiteSpace(_steamService.CurrentUserName))
+        {
+            Username = _steamService.CurrentUserName;
+        }
 
         SetupBinding();
     }
@@ -136,10 +150,11 @@ public partial class AuthorizationViewModel : ReactiveValidationObject, IDisposa
             SetupValidation();
         });
 
-        this.WhenAnyValue(x => x.SelectedLanguage, lang => lang.Key)
+        this.WhenAnyValue(x => x.SelectedLanguage)
+            .Select(lang => lang?.Key)
             .Where(key => !string.IsNullOrEmpty(key))
             .ObserveOn(RxSchedulers.MainThreadScheduler)
-            .InvokeCommand(UpdateInterfaceCommand);
+            .InvokeCommand(UpdateInterfaceCommand!);
 
         ShowLauncher = ReactiveCommand.Create<MainWindowViewModel>(ShowLauncherImpl, this.IsValid());
         Close = ReactiveCommand.Create(_windowManager.Close);

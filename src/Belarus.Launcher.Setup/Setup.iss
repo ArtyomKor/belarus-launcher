@@ -39,6 +39,9 @@ Source: "..\..\bin\Release\win-x64\publish\SBLauncherUpdater.exe"; DestDir: "{ap
 Source: "..\..\bin\Release\win-x64\publish\av_libglesv2.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\bin\Release\win-x64\publish\libHarfBuzzSharp.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\bin\Release\win-x64\publish\libSkiaSharp.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\bin\Release\win-x64\Steamworks.NET.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\bin\Release\win-x64\steam_appid.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\bin\Release\win-x64\steam_api64.dll"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

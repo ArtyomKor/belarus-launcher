@@ -15,7 +15,6 @@ using Belarus.Launcher.Services;
 using Belarus.Launcher.ViewModels;
 using Belarus.Launcher.Views;
 
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -32,14 +31,7 @@ public partial class App : Application
     {
         var services = new ServiceCollection();
         var pathLog = Path.Combine(DirectoryStorage.LauncherLogs, FileNameStorage.LauncherLog);
-        services.AddLogging(loggingBuilder => loggingBuilder.AddSerilog(LogManager.CreateLogger(pathLog)));
-        services.AddTransient<IConfiguration>(x =>
-        {
-            var configuration = new ConfigurationBuilder()
-                .AddUserSecrets<App>()
-                .Build();
-            return configuration;
-        });
+        services.AddLogging(loggingBuilder => loggingBuilder.AddSerilog(LogManager.GetOrCreateLogger(pathLog)));
 
         services.AddPresentationServices();
         services.AddValidators();
@@ -114,8 +106,46 @@ public partial class App : Application
 
         mainViewModel.ShowSplashScreenImpl();
 
+        // Принимаем аргументы от второго экземпляра (Steam может запустить лаунчер
+        // повторно с "+connect_lobby <id>" после принятия приглашения).
+        var appLogger = _serviceProvider.GetRequiredService<ILogger<App>>();
+        SingleInstanceBridge.StartServer(appLogger);
+        SingleInstanceBridge.ArgumentsReceived += OnArgumentsReceived;
+
         await initializerManager.InitializeAsync(splashScreenManager);
         await mainViewModel.InitializeAsync(splashScreenManager);
+    }
+
+    private void OnArgumentsReceived(string[] arguments)
+    {
+        if (!SteamLaunchArguments.TryGetLobbyId(arguments, out var lobbyId))
+        {
+            return;
+        }
+
+        var logger = _serviceProvider.GetRequiredService<ILogger<App>>();
+        logger.LogInformation("Received Steam lobby join request from another launcher instance: {LobbyId}", lobbyId);
+
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = JoinLobbyFromSecondInstanceAsync(lobbyId));
+    }
+
+    private async Task JoinLobbyFromSecondInstanceAsync(ulong lobbyId)
+    {
+        var logger = _serviceProvider.GetRequiredService<ILogger<App>>();
+        try
+        {
+            var steamService = _serviceProvider.GetRequiredService<ISteamService>();
+            var mainViewModel = _serviceProvider.GetRequiredService<MainWindowViewModel>();
+
+            mainViewModel.ShowStartGameImpl();
+
+            var joined = await steamService.JoinLobbyAsync(lobbyId);
+            logger.LogInformation("Steam lobby {LobbyId} join from the second instance finished: {Joined}", lobbyId, joined);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to join Steam lobby {LobbyId} from the second instance", lobbyId);
+        }
     }
 
     private void HandleStartupError(IClassicDesktopStyleApplicationLifetime desktop, Exception exception)

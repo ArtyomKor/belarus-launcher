@@ -6,6 +6,21 @@ namespace Belarus.Launcher.Core.Logger;
 public static class LogManager
 {
     private static readonly string _outputTemplate = "{Timestamp:HH:mm:ss} [{Level:u3}] [{ThreadName}:{ThreadId}] {Message:lj}{NewLine}{Exception}";
+    private static readonly object _syncRoot = new();
+    private static ILogger? _sharedLogger;
+
+    /// <summary>
+    /// Один общий логгер на процесс. Раньше Program и App создавали два Serilog-синка
+    /// на один файл: второй получал lock и писал в LauncherReport-..._001.log,
+    /// из-за чего старт и работа приложения оказывались в разных файлах.
+    /// </summary>
+    public static ILogger GetOrCreateLogger(string pathLog)
+    {
+        lock (_syncRoot)
+        {
+            return _sharedLogger ??= CreateLogger(pathLog);
+        }
+    }
 
     public static ILogger CreateLogger(string pathLog)
     {

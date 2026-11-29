@@ -11,6 +11,8 @@ public partial class MemoryLauncherStorage : ReactiveObject, ILauncherStorage
 {
     public GitHubRelease? GitHubRelease { get; set; }
 
+    public IList<GameResource>? HashResources { get; set; }
+
     public IList<Locale> Locales { get; } =
     [
         new() { Key = "rus", Title = "Русский", },

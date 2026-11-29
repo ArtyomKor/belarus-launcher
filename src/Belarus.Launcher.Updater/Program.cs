@@ -8,7 +8,6 @@ using Belarus.Launcher.Core.Manager;
 using Belarus.Launcher.Core.Services;
 using Belarus.Launcher.Core.Storage;
 
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 using Serilog;
@@ -22,11 +21,6 @@ var logger = factory.CreateLogger<Program>();
 GlobalExceptionHandler.Initialize(logger);
 logger.LogInformation("{Info}", InformationPrinter.GetStartupInfo(title));
 
-var configuration = new ConfigurationBuilder()
-    .AddUserSecrets<Program>()
-    .Build();
-
-var serviceApiToken = configuration["SecretsBelarus:GitHubToken"];
 var uri = UriStorage.LauncherApiUri;
 try
 {
@@ -39,7 +33,7 @@ try
     var fileSavePath = Path.Combine(DirectoryStorage.CurrentDirectory, FileNameStorage.SBLauncherZip);
 
     using var httpClient = new HttpClient(HttpClientConfiguration.CreateHttpHandler());
-    HttpClientConfiguration.Configure(httpClient, uri, serviceApiToken ?? throw new InvalidOperationException("Token is null"));
+    HttpClientConfiguration.Configure(httpClient, uri, UriStorage.GitHubToken);
 
     var cancellationToken = new CancellationTokenSource();
     var updaterService = new UpdaterService(factory.CreateLogger<UpdaterService>(),

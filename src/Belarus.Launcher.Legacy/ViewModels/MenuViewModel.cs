@@ -1,5 +1,6 @@
 using Belarus.Launcher.Core.Manager;
 using Belarus.Launcher.Core.Models;
+using Belarus.Launcher.Core.Services;
 
 using ReactiveUI.SourceGenerators;
 
@@ -9,6 +10,7 @@ public partial class MenuViewModel : ViewModelBase
 {
     private readonly IWindowManager _windowManager;
     private readonly UserSettings _userSettings;
+    private readonly ISteamP2PProxyService _p2pProxyService;
     private readonly DownloadManager _downloadService;
 
     public LauncherViewModel? LauncherViewModel { get; set; }
@@ -26,11 +28,12 @@ public partial class MenuViewModel : ViewModelBase
     public ReactiveCommand<RxVoid, RxVoid> CheckUpdates { get; private set; } = null!;
     public ReactiveCommand<RxVoid, RxVoid> StartDownload { get; private set; } = null!;
 
-    public MenuViewModel(IWindowManager windowManager, UserSettings userSettings, DownloadManager downloadService)
+    public MenuViewModel(IWindowManager windowManager, UserSettings userSettings, DownloadManager downloadService, ISteamP2PProxyService p2PProxyService)
     {
         _downloadService = downloadService;
         _windowManager = windowManager;
         _userSettings = userSettings;
+        _p2pProxyService = p2PProxyService;
 
         SetupCommands();
     }
@@ -82,6 +85,7 @@ public partial class MenuViewModel : ViewModelBase
 
     private void StartServerImpl()
     {
+        _p2pProxyService.StartHostProxy(5446);
         var serverProcess = Core.Launcher.Launch(path: @"binaries\xrEngine.exe", arguments: [
             "-dedicated",
             "-i",

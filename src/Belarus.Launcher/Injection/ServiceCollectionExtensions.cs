@@ -9,30 +9,14 @@ using Belarus.Launcher.ViewModels;
 using Belarus.Launcher.ViewModels.Validators;
 using Belarus.Launcher.Views;
 
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Belarus.Launcher.Injection;
 
 internal static class ServiceCollectionExtensions
 {
-    private static readonly Action<IServiceProvider, HttpClient> _configureClient;
-
-    static ServiceCollectionExtensions()
-    {
-        _configureClient = (serviceProvider, httpClient) =>
-        {
-            var configuration = serviceProvider.GetRequiredService<IConfiguration>();
-            var serviceApiToken = configuration["SecretsBelarus:GitHubToken"];
-
-            if (string.IsNullOrEmpty(serviceApiToken))
-            {
-                throw new InvalidOperationException("Failed to get the GitHub token");
-            }
-
-            HttpClientConfiguration.Configure(httpClient, UriStorage.BelarusApiUri, serviceApiToken);
-        };
-    }
+    private static readonly Action<IServiceProvider, HttpClient> _configureClient = (_, httpClient) =>
+        HttpClientConfiguration.Configure(httpClient, UriStorage.BelarusApiUri, UriStorage.GitHubToken);
 
     public static IServiceCollection AddManagers(this IServiceCollection services)
     {
@@ -55,9 +39,14 @@ internal static class ServiceCollectionExtensions
         services.AddHttpClient<IGitStorageApiService, GitHubApiService>()
             .ConfigurePrimaryHttpMessageHandler(HttpClientConfiguration.CreateHttpHandler)
             .ConfigureHttpClient(_configureClient);
+        services.AddHttpClient<IGameReleaseService, GameReleaseService>()
+            .ConfigurePrimaryHttpMessageHandler(HttpClientConfiguration.CreateHttpHandler)
+            .ConfigureHttpClient(_configureClient);
         services.AddTransient<IReleaseComparerService<GitHubRelease>, ReleaseComparerService>();
         services.AddTransient<IUpdaterService, UpdaterService>();
         services.AddTransient<IDownloadResourcesService, DownloadResourcesService>();
+        services.AddSingleton<ISteamService, SteamService>();
+        services.AddSingleton<ISteamP2PProxyService, SteamP2PProxyService>();
 
         return services;
     }

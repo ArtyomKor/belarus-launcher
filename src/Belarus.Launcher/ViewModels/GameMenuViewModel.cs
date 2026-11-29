@@ -1,5 +1,8 @@
+using Avalonia.Threading;
+
 using Belarus.Launcher.Core.Helpers;
 using Belarus.Launcher.Core.Manager;
+using Belarus.Launcher.Core.Services;
 using Belarus.Launcher.Core.Storage;
 
 using Microsoft.Extensions.Logging;
@@ -15,23 +18,28 @@ public partial class GameMenuViewModel : ReactiveObject
     private readonly IWindowManager _windowManager;
     private readonly ILauncherStorage _launcherStorage;
     private readonly UserManager _userManager;
+    private readonly ISteamService _steamService;
+    private readonly ISteamP2PProxyService _p2pProxyService;
 
     public IApplicationLocaleManager Localization { get; private set; }
     public ReactiveCommand<MainWindowViewModel, RxVoid> PlayGame { get; private set; }
-    public ReactiveCommand<RxVoid, RxVoid> StartServer { get; private set; }
+    public ReactiveCommand<MainWindowViewModel, RxVoid> StartServer { get; private set; }
     public ReactiveCommand<LauncherViewModel, RxVoid> CheckUpdates { get; private set; }
     public ReactiveCommand<RxVoid, RxVoid> Close { get; private set; }
 
     [Reactive] public partial bool IsStartServer { get; set; } = false;
 
     public GameMenuViewModel(ILogger<GameMenuViewModel>? logger, IWindowManager windowManager,
-        UserManager userManager, ILauncherStorage launcherStorage, IApplicationLocaleManager localeManager)
+        UserManager userManager, ILauncherStorage launcherStorage, IApplicationLocaleManager localeManager,
+        ISteamService steamService, ISteamP2PProxyService p2pProxyService)
     {
         Localization = localeManager;
         _logger = logger;
         _windowManager = windowManager;
         _userManager = userManager;
         _launcherStorage = launcherStorage;
+        _steamService = steamService;
+        _p2pProxyService = p2pProxyService;
 
         SetupCommands();
 
@@ -39,8 +47,9 @@ public partial class GameMenuViewModel : ReactiveObject
         StartServer = StartServer ?? throw new NullReferenceException(nameof(StartServer));
         CheckUpdates = CheckUpdates ?? throw new NullReferenceException(nameof(CheckUpdates));
         Close = Close ?? throw new NullReferenceException(nameof(Close));
-    }
 
+        _logger?.LogInformation("Current nickname: {Username}", _userManager?.UserSettings?.Username);
+    }
 
     private void SetupCommands()
     {
@@ -50,7 +59,8 @@ public partial class GameMenuViewModel : ReactiveObject
         var isGitHubConnection = this.WhenAnyValue(x => x._launcherStorage.IsCheckGitHubConnection);
 
         PlayGame = ReactiveCommand.Create<MainWindowViewModel>(PlayGameImpl);
-        StartServer = ReactiveCommand.Create(StartServerImpl, canExecuteServer);
+        // Передаем MainWindowViewModel, чтобы после старта сервера открыть экран с друзьями
+        StartServer = ReactiveCommand.CreateFromTask<MainWindowViewModel>(StartServerImplAsync, canExecuteServer);
         CheckUpdates = ReactiveCommand.CreateFromTask<LauncherViewModel>(CheckUpdatesImplAsync, isGitHubConnection);
         Close = ReactiveCommand.Create(_windowManager.Close);
     }
@@ -62,39 +72,37 @@ public partial class GameMenuViewModel : ReactiveObject
 
     private void PlayGameImpl(MainWindowViewModel mainWindowViewModel)
     {
-        if (_userManager is null)
-        {
-            throw new NullReferenceException("User manager object is null");
-        }
-        if (_userManager.UserSettings is null)
+        if (_userManager?.UserSettings is null)
         {
             throw new NullReferenceException("User settings object is null");
         }
 
-        ProcessHelper.KillServers();
-
         if (IsStartServer)
         {
+            // ВАЖНО: Не вызываем ProcessHelper.KillServers(), иначе убьем только что запущенный сервер!
+            _logger.LogInformation("OTRAVA GOVNO");
             var launch = Core.Launcher.Launch(path: @"binaries\xrEngine.exe",
                 arguments: [
                     @$"-start client(localhost/name={_userManager.UserSettings.Username})"
                 ]);
 
-            if (launch == null)
-            {
-                return;
-            }
+            if (launch is null) return;
             launch.Start();
 
-            _windowManager.Close();
+            // Если активен P2P-мост для друзей, НЕ закрываем окно лаунчера, чтобы не разорвать соединение
+            if (!_p2pProxyService.IsRunning)
+            {
+                _windowManager.Close();
+            }
         }
         else
         {
+            ProcessHelper.KillServers();
             mainWindowViewModel.ShowStartGameImpl();
         }
     }
 
-    private void StartServerImpl()
+    private async Task StartServerImplAsync(MainWindowViewModel mainWindowViewModel)
     {
         ProcessHelper.KillAllXrEngine();
 
@@ -105,19 +113,42 @@ public partial class GameMenuViewModel : ReactiveObject
                 @"-start server(belarus_lobby/fmp/timelimit=60) client(localhost)",
             ]);
 
-        if (launch is null)
-        {
-            return;
-        }
+        if (launch is null) return;
 
+        launch.EnableRaisingEvents = true;
         launch.Exited += LaunchOnExited;
         launch.Start();
 
         IsStartServer = true;
+
+        // Автоматически поднимаем Steam P2P-прокси и создаем лобби
+        if (_steamService.IsInitialized || _steamService.Initialize())
+        {
+            _p2pProxyService.StartHostProxy(gameServerPort: 5446);
+
+            var lobbyId = await _steamService.CreateLobbyAsync(maxMembers: 4);
+            if (lobbyId is null)
+            {
+                _logger?.LogWarning("Server started, but Steam lobby was not created. Friends will not be able to join via Steam");
+            }
+            else
+            {
+                _logger?.LogInformation("Server started with Steam lobby {LobbyId}", lobbyId);
+            }
+
+            // Открываем экран StartGameView в любом случае: лобби может не создаться из-за Steam,
+            // но сервер уже запущен и должен быть доступен напрямую по IP.
+            mainWindowViewModel.ShowStartGameImpl();
+        }
     }
 
     private void LaunchOnExited(object? sender, EventArgs e)
     {
-        IsStartServer = false;
+        Dispatcher.UIThread.Post(() =>
+        {
+            IsStartServer = false;
+            _p2pProxyService.Stop();
+            _steamService.LeaveLobby();
+        });
     }
 }

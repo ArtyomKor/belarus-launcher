@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Unicode;
 
 using Belarus.Launcher.Core.Models;
+using Belarus.Launcher.Core.Services;
 using Belarus.Launcher.Core.Storage;
 
 namespace Belarus.Launcher.Legacy.Manager;
@@ -37,21 +38,32 @@ public static class ConfigManager
         writer.Write(json);
     }
 
-    public static UserSettings LoadSettings()
+    public static UserSettings LoadSettings(ISteamService? steamService = null)
     {
+        UserSettings settings;
+
         if (!File.Exists(PathStorage.LauncherSetting))
         {
-            return new UserSettings();
+            settings = new UserSettings();
+        }
+        else
+        {
+            try
+            {
+                var json = File.ReadAllText(PathStorage.LauncherSetting);
+                settings = JsonSerializer.Deserialize<UserSettings>(json) ?? new UserSettings();
+            }
+            catch
+            {
+                settings = new UserSettings();
+            }
         }
 
-        try
+        if (steamService is { IsInitialized: true } && !string.IsNullOrWhiteSpace(steamService.CurrentUserName))
         {
-            var json = File.ReadAllText(PathStorage.LauncherSetting);
-            return JsonSerializer.Deserialize<UserSettings>(json)!;
+            settings.Username = steamService.CurrentUserName;
         }
-        catch
-        {
-            return new UserSettings();
-        }
+
+        return settings;
     }
 }

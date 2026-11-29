@@ -10,19 +10,20 @@ public static class HttpClientConfiguration
         SslProtocols = SslProtocols.Tls12
     };
 
-    public static void Configure(HttpClient httpClient, Uri uri, string token, string acceptHeader = "application/json")
+    public static void Configure(HttpClient httpClient, Uri uri, string? token, string acceptHeader = "application/json")
     {
         ArgumentNullException.ThrowIfNull(httpClient);
         ArgumentNullException.ThrowIfNull(uri);
 
-        if (string.IsNullOrEmpty(token))
-        {
-            throw new ArgumentException($"'{nameof(token)}' cannot be null or empty", nameof(token));
-        }
-
         httpClient.BaseAddress = uri;
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue(acceptHeader));
         httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Belarus.Launcher/1.0");
-        httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        // Для публичных GitHub-репозиториев токен не нужен.
+        // Для приватных репозиториев токен нужно зашить в UriStorage.GitHubToken.
+        if (!string.IsNullOrWhiteSpace(token))
+        {
+            httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
     }
 }
