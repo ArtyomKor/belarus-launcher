@@ -147,9 +147,9 @@ public partial class GameMenuViewModel : ReactiveObject
 
         _ = Task.Run(async () =>
         {
-            // sv_changelevel may restart the dedicated server process. Keep the P2P tunnel
-            // and lobby alive across that gap so remote players can reconnect.
-            await Task.Delay(TimeSpan.FromSeconds(15));
+            // sv_changelevel may restart the dedicated server process. Level loading can take
+            // over a minute, so keep the P2P tunnel and lobby alive across that gap.
+            await Task.Delay(TimeSpan.FromSeconds(120));
 
             var serverRestarted = false;
             try
