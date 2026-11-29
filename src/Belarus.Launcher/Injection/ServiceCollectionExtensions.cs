@@ -39,9 +39,7 @@ internal static class ServiceCollectionExtensions
         services.AddHttpClient<IGitStorageApiService, GitHubApiService>()
             .ConfigurePrimaryHttpMessageHandler(HttpClientConfiguration.CreateHttpHandler)
             .ConfigureHttpClient(_configureClient);
-        services.AddHttpClient<IGameReleaseService, GameReleaseService>()
-            .ConfigurePrimaryHttpMessageHandler(HttpClientConfiguration.CreateHttpHandler)
-            .ConfigureHttpClient(_configureClient);
+        services.AddTransient<IGameReleaseService, GameReleaseService>();
         services.AddTransient<IReleaseComparerService<GitHubRelease>, ReleaseComparerService>();
         services.AddTransient<IUpdaterService, UpdaterService>();
         services.AddTransient<IDownloadResourcesService, DownloadResourcesService>();
