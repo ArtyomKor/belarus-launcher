@@ -16,6 +16,10 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
     private const int MaxMessagesPerBatch = 64;
     private const int MaxKeepAliveMessagesPerBatch = 8;
 
+    // Windows reports ICMP "port unreachable" as WSAECONNRESET (10054) on the next UDP receive.
+    // For a proxy this is normal when the game/server socket is not listening yet, so disable it.
+    private const int SioUdpConnReset = -1744830452;
+
     private static readonly byte[] KeepAlivePacket = [0];
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan SendErrorLogInterval = TimeSpan.FromSeconds(10);
@@ -75,6 +79,7 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
 
         _mainUdpClient = new UdpClient(
             new IPEndPoint(IPAddress.Any, proxyPort));
+        DisableUdpConnectionReset(_mainUdpClient);
 
         LocalProxyPort = proxyPort;
 
@@ -206,7 +211,17 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
         {
             while (!token.IsCancellationRequested && _mainUdpClient is not null)
             {
-                var result = await _mainUdpClient.ReceiveAsync(token);
+                UdpReceiveResult result;
+                try
+                {
+                    result = await _mainUdpClient.ReceiveAsync(token);
+                }
+                catch (SocketException ex) when (ex.SocketErrorCode == SocketError.ConnectionReset)
+                {
+                    // ICMP port unreachable from the game process; keep the tunnel alive.
+                    continue;
+                }
+
                 gameClientEndPoint ??= result.RemoteEndPoint;
 
                 // Отправляем пакет от локального xrEngine хосту через Steam
@@ -447,7 +462,7 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
             }
             else
             {
-                _logger.LogWarning("{Prefix} Keepalive -> {Peer} failed: {Result}", prefix, peerId, result);
+                _logger.LogDebug("{Prefix} Keepalive -> {Peer} failed: {Result}", prefix, peerId, result);
             }
         }
         finally
@@ -477,6 +492,24 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
         }
     }
 
+    private static void DisableUdpConnectionReset(UdpClient client)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        try
+        {
+            // Disable SIO_UDP_CONNRESET: ICMP port unreachable must not surface as SocketException 10054.
+            client.Client.IOControl(SioUdpConnReset, [0, 0, 0, 0], null);
+        }
+        catch (Exception)
+        {
+            // Some socket providers do not support this option; the receive loops also ignore 10054.
+        }
+    }
+
     private static void DrainKeepAliveChannel(IntPtr[] pointers)
     {
         var count = SteamNetworkingMessages.ReceiveMessagesOnChannel(KeepAliveChannel, pointers, pointers.Length);
@@ -494,6 +527,7 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
     private UdpClient CreateHostSocketForPeer(ulong peerSteamId, SteamNetworkingIdentity peerIdentity, CancellationToken token)
     {
         var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        DisableUdpConnectionReset(udp);
 
         _ = Task.Run(async () =>
         {
@@ -501,7 +535,17 @@ public sealed class SteamP2PProxyService(ILogger<SteamP2PProxyService> logger, I
             {
                 while (!token.IsCancellationRequested)
                 {
-                    var response = await udp.ReceiveAsync(token);
+                    UdpReceiveResult response;
+                    try
+                    {
+                        response = await udp.ReceiveAsync(token);
+                    }
+                    catch (SocketException ex) when (ex.SocketErrorCode == SocketError.ConnectionReset)
+                    {
+                        // The game server socket is temporarily unavailable; do not kill the peer loop.
+                        continue;
+                    }
+
                     var handle = GCHandle.Alloc(response.Buffer, GCHandleType.Pinned);
                     try
                     {

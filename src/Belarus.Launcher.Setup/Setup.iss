@@ -1,5 +1,5 @@
 #define MyAppName "Belarus Launcher"
-#define MyAppVersion "3.2"
+#define MyAppVersion "3.3"
 #define MyAppPublisher "Drombeys"
 #define MyAppURL "https://github.com/drombeys/belarus-launcher"
 #define MyAppExeName "SBLauncher.exe"
